@@ -14,8 +14,10 @@
 //
 // Usage:
 //
-//	sync-assets claude [--src DIR] [--dest DIR] [--dry-run] [--force] [-y]
-//	sync-assets codex  [--src DIR] [--dest DIR] [--dry-run] [--force] [-y]
+//	sync-assets claude [--dest DIR] [--dry-run] [--force] [-y] [SOURCE]
+//	sync-assets codex  [--dest DIR] [--dry-run] [--force] [-y] [SOURCE]
+//
+// SOURCE is the source root to scan; it defaults to the current directory.
 package main
 
 import (
@@ -59,9 +61,9 @@ type opts struct {
 
 func bindFlags(fs *flag.FlagSet, defaultDest string) *opts {
 	o := &opts{}
-	cwd, _ := os.Getwd()
 	home, _ := os.UserHomeDir()
-	fs.StringVar(&o.src, "src", cwd, "source root to scan (default: cwd)")
+	fs.StringVar(&o.src, "src", "",
+		"same as the positional SOURCE (back-compat alias)")
 	fs.StringVar(&o.dest, "dest", filepath.Join(home, defaultDest),
 		"destination home (default: ~/"+defaultDest+")")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "discover + tree only; copy nothing")
@@ -69,6 +71,34 @@ func bindFlags(fs *flag.FlagSet, defaultDest string) *opts {
 	fs.BoolVar(&o.yes, "yes", false, "skip confirmation prompt")
 	fs.BoolVar(&o.yes, "y", false, "skip confirmation prompt (shorthand)")
 	return o
+}
+
+// parseArgs parses flags that may be interleaved with positional arguments.
+// Go's flag package stops at the first non-flag token, so we loop: parse, peel
+// off the next positional, then parse the remainder. This lets flags appear in
+// any position (e.g. "claude /path --dry-run"), matching the bash/Python CLIs.
+func parseArgs(fs *flag.FlagSet, args []string) []string {
+	var positional []string
+	for {
+		fs.Parse(args)
+		args = fs.Args()
+		if len(args) == 0 {
+			break
+		}
+		positional = append(positional, args[0])
+		args = args[1:]
+	}
+	return positional
+}
+
+// resolveSrc fixes o.src: positional SOURCE wins, then the --src alias, then the
+// current directory.
+func resolveSrc(positional []string, o *opts) {
+	if len(positional) > 0 && positional[0] != "" {
+		o.src = positional[0]
+	} else if o.src == "" {
+		o.src, _ = os.Getwd()
+	}
 }
 
 // --------------------------------------------------------------------------- //
@@ -584,8 +614,17 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `sync-assets %s — merge Claude/Codex assets into their global homes.
 
 Usage:
-  sync-assets claude [--src DIR] [--dest DIR] [--dry-run] [--force] [-y]
-  sync-assets codex  [--src DIR] [--dest DIR] [--dry-run] [--force] [-y]
+  sync-assets claude [SOURCE] [flags]
+  sync-assets codex  [SOURCE] [flags]
+
+  SOURCE        source root to scan (default: current directory)
+                flags and SOURCE may appear in any order
+
+Flags:
+  --dest DIR    destination home (default: ~/.claude or ~/.codex)
+  --dry-run     discover + tree only; copy nothing
+  --force       overwrite dest files even if newer
+  -y, --yes     skip confirmation prompt
 `, version)
 }
 
@@ -599,12 +638,12 @@ func main() {
 	case "claude":
 		fs := flag.NewFlagSet("claude", flag.ExitOnError)
 		o := bindFlags(fs, ".claude")
-		fs.Parse(os.Args[2:])
+		resolveSrc(parseArgs(fs, os.Args[2:]), o)
 		os.Exit(runClaude(o))
 	case "codex":
 		fs := flag.NewFlagSet("codex", flag.ExitOnError)
 		o := bindFlags(fs, ".codex")
-		fs.Parse(os.Args[2:])
+		resolveSrc(parseArgs(fs, os.Args[2:]), o)
 		os.Exit(runCodex(o))
 	case "-h", "--help", "help":
 		usage()

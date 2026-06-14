@@ -15,8 +15,10 @@ Both commands DISCOVER -> print a tree -> MERGE (never delete, never touch
 runtime/secret files). Mirrors sync-claude-assets.sh and sync-codex-assets.sh.
 
 Usage:
-  sync_assets.py claude [--src DIR] [--dest DIR] [--dry-run] [--force] [-y]
-  sync_assets.py codex  [--src DIR] [--dest DIR] [--dry-run] [--force] [-y]
+  sync_assets.py claude [SOURCE] [--dest DIR] [--dry-run] [--force] [-y]
+  sync_assets.py codex  [SOURCE] [--dest DIR] [--dry-run] [--force] [-y]
+
+SOURCE is the source root to scan; it defaults to the current directory.
 """
 from __future__ import annotations
 
@@ -332,7 +334,10 @@ def cmd_codex(args: argparse.Namespace) -> int:
 # argument parsing
 # --------------------------------------------------------------------------- #
 def add_common(p: argparse.ArgumentParser, default_dest: str) -> None:
-    p.add_argument("--src", default=os.getcwd(), help="source root to scan (default: cwd)")
+    p.add_argument("source", nargs="?", default=None,
+                   help="source root to scan (default: current directory)")
+    p.add_argument("--src", default=None,
+                   help="same as the positional SOURCE (back-compat alias)")
     p.add_argument("--dest", default=str(Path.home() / default_dest),
                    help=f"destination home (default: ~/{default_dest})")
     p.add_argument("--dry-run", action="store_true", help="discover + tree only; copy nothing")
@@ -355,6 +360,8 @@ def main(argv: list[str] | None = None) -> int:
     px.set_defaults(func=cmd_codex)
 
     args = parser.parse_args(argv)
+    # positional SOURCE wins, then --src, then the current directory
+    args.src = args.source or args.src or os.getcwd()
     return args.func(args)
 
 

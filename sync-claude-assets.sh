@@ -28,9 +28,10 @@
 # live runtime dirs (sessions/, ide/, backups/, ...) are left untouched.
 #
 # Usage:
-#   ./sync-claude-assets.sh [--src DIR] [--dest DIR] [--dry-run] [--force] [-y]
+#   ./sync-claude-assets.sh [SOURCE] [--dest DIR] [--dry-run] [--force] [-y]
 #
-#   --src DIR     Source root to scan      (default: script's own directory)
+#   SOURCE        Source root to scan      (default: current directory)
+#   --src DIR     Same as the positional SOURCE (back-compat alias)
 #   --dest DIR    Destination Claude home  (default: $HOME/.claude)
 #   --dry-run     Discover + print tree only; copy nothing
 #   --force       Overwrite destination files even if newer
@@ -40,8 +41,7 @@
 set -euo pipefail
 
 # ---- defaults --------------------------------------------------------------
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SRC="$SCRIPT_DIR"
+SRC=""                       # resolved to the current directory after parsing
 DEST="${HOME}/.claude"
 DRY_RUN=0
 FORCE=0
@@ -74,11 +74,12 @@ while [[ $# -gt 0 ]]; do
     --force)  FORCE=1; shift ;;
     -y|--yes) ASSUME_YES=1; shift ;;
     -h|--help) usage ;;
-    *) echo "Unknown option: $1" >&2; exit 2 ;;
+    -*) echo "Unknown option: $1" >&2; exit 2 ;;
+    *) SRC="$1"; shift ;;          # positional SOURCE
   esac
 done
 
-SRC="$(cd "$SRC" && pwd)"
+SRC="$(cd "${SRC:-$(pwd)}" && pwd)"
 command -v rsync >/dev/null 2>&1 || { echo "rsync is required but not found" >&2; exit 1; }
 
 echo -e "${B}Claude asset sync${R}"
